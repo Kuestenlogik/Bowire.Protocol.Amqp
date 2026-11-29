@@ -98,14 +98,18 @@ public sealed class ArtemisDiscoveryE2ETests : IClassFixture<ArtemisContainerFix
     [Fact]
     public async Task An_anycast_queue_round_trips_through_its_bare_methods()
     {
+        // The queue is shared with the class's other tests, one of which
+        // leaves a message on it: read until this test's own comes back.
+        var run = Guid.NewGuid().ToString("N");
         var sent = await _protocol.InvokeAsync(
             _artemis.Amqp10Url, "orders", BowireAmqpProtocol.SendMethodName,
-            ["""{"order":42}"""],
+            [$$"""{"order":42,"run":"{{run}}"}"""],
             showInternalServices: false, metadata: ShortReceive(),
             ct: TestContext.Current.CancellationToken);
         Assert.Equal("OK", sent.Status);
 
-        var frame = await FirstFrameAsync("orders", BowireAmqpProtocol.ReceiveMethodName);
+        var frame = await FrameAsync("orders", BowireAmqpProtocol.ReceiveMethodName,
+            f => f.Contains(run, StringComparison.Ordinal));
         using var doc = JsonDocument.Parse(frame);
         Assert.Equal("orders", doc.RootElement.GetProperty("address").GetString());
         Assert.Equal(42, doc.RootElement.GetProperty("value").GetProperty("order").GetInt32());
@@ -146,7 +150,10 @@ public sealed class ArtemisDiscoveryE2ETests : IClassFixture<ArtemisContainerFix
     }
 
     /// <summary>The first frame of a receive stream, or a failure if none arrives.</summary>
-    private async Task<string> FirstFrameAsync(string service, string method)
+    private Task<string> FirstFrameAsync(string service, string method) => FrameAsync(service, method, _ => true);
+
+    /// <summary>The first frame of a receive stream that <paramref name="wanted"/> accepts, or a failure if none arrives.</summary>
+    private async Task<string> FrameAsync(string service, string method, Func<string, bool> wanted)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         cts.CancelAfter(TimeSpan.FromSeconds(30));
@@ -154,9 +161,9 @@ public sealed class ArtemisDiscoveryE2ETests : IClassFixture<ArtemisContainerFix
             _artemis.Amqp10Url, service, method, [], showInternalServices: false,
             metadata: ShortReceive(), ct: cts.Token))
         {
-            return frame;
+            if (wanted(frame)) return frame;
         }
-        Assert.Fail($"{service}/{method} yielded no frame");
+        Assert.Fail($"{service}/{method} yielded no matching frame");
         return string.Empty;
     }
 }
