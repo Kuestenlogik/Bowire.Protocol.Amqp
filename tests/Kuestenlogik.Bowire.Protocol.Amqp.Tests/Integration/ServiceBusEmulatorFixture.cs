@@ -157,7 +157,7 @@ public sealed class ServiceBusEmulatorFixture : IAsyncLifetime
             .WithEnvironment("SQL_SERVER", SqlAlias)
             .WithResourceMapping(
                 Encoding.UTF8.GetBytes(ConfigJson),
-                "/ServiceBus_Emulator/ConfigFiles/Config.json")
+                FilePath.Of("/ServiceBus_Emulator/ConfigFiles/Config.json"))
             .WithPortBinding(AmqpPort, assignRandomHostPort: true)
             .WithPortBinding(ManagementPort, assignRandomHostPort: true)
             // The emulator's own "up" line, printed after it has created
