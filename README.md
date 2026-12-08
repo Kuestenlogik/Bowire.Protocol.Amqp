@@ -60,6 +60,10 @@ gRPC-Web. One plugin, one package, two wires.
     service name `(default)`.
   - 1.0: `Session.Send` over a fresh `SenderLink` against the
     resolved address. Same metadata vocabulary (where applicable).
+  - Both carry the call's W3C trace context (`traceparent`,
+    `tracestate`): as headers on 0.9.1, as application properties on
+    1.0. A received message's appear in its frame (`headers` /
+    `applicationProperties`), its `traceparent` also at the top level.
 - **Streaming**:
   - 0.9.1: opens an `AsyncEventingBasicConsumer` on the queue named
     by the `queue` metadata key (defaults to the service name).

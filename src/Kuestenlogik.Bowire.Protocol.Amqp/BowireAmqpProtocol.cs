@@ -298,6 +298,9 @@ public sealed class BowireAmqpProtocol : IBowireProtocol
         if (ReadIntMeta(metadata, "deliveryMode", -1) is int dm and (1 or 2))
             props.DeliveryMode = (DeliveryModes)dm;
         if (ReadStringMeta(metadata, "expiration") is { } exp) props.Expiration = exp;
+        // #1125: the call's trace context travels in the message's headers.
+        if (AmqpTraceContext.From(metadata) is { Count: > 0 } trace)
+            props.Headers = trace.ToDictionary(p => p.Key, p => (object?)p.Value, StringComparer.Ordinal);
 
         // `mandatory` rides on BasicPublishAsync directly (no Properties
         // bit for it) — the broker returns the message via basic.return
@@ -686,6 +689,12 @@ public sealed class BowireAmqpProtocol : IBowireProtocol
                         CorrelationId = ReadStringMeta(metadata, "correlationId"),
                     },
                 };
+                // #1125: the call's trace context travels in the application properties.
+                if (AmqpTraceContext.From(metadata) is { Count: > 0 } trace)
+                {
+                    message.ApplicationProperties = new global::Amqp.Framing.ApplicationProperties();
+                    foreach (var (name, value) in trace) message.ApplicationProperties[name] = value;
+                }
                 // SendAsync doesn't take a CancellationToken in AMQPNetLite 2.x;
                 // we bound it via WaitAsync so a CT cancellation tears the link
                 // down instead of hanging the request.
@@ -836,6 +845,8 @@ public sealed class BowireAmqpProtocol : IBowireProtocol
                 writer.WriteString("correlationId", ea.BasicProperties.CorrelationId);
             if (ea.BasicProperties?.IsTimestampPresent() == true)
                 writer.WriteNumber("timestamp", ea.BasicProperties.Timestamp.UnixTime);
+            // #1125: the message's headers, and its traceparent as the frame's.
+            AmqpTraceContext.Write(writer, "headers", AmqpTraceContext.Of(ea.BasicProperties?.Headers));
             if (inlineJson is not null)
             {
                 writer.WriteString("encoding", "json");
@@ -880,6 +891,9 @@ public sealed class BowireAmqpProtocol : IBowireProtocol
                 writer.WriteString("correlationId", message.Properties.CorrelationId);
             if (message.Properties?.CreationTime is { } created && created != default)
                 writer.WriteNumber("timestamp", new DateTimeOffset(created, TimeSpan.Zero).ToUnixTimeSeconds());
+            // #1125: the message's application properties, and its traceparent as the frame's.
+            AmqpTraceContext.Write(writer, "applicationProperties", AmqpTraceContext.Of(
+                message.ApplicationProperties?.Map.Select(e => new KeyValuePair<string, object?>(e.Key?.ToString() ?? string.Empty, e.Value))));
             if (inlineJson is not null)
             {
                 writer.WriteString("encoding", "json");

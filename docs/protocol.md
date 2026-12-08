@@ -88,6 +88,16 @@ Consume returns a structured envelope per message:
 }
 ```
 
+### Trace context
+
+A send carries the call's W3C trace context (`traceparent`, `tracestate`):
+in the message's headers on AMQP 0-9-1, in its application properties on
+AMQP 1.0. A received message's headers appear in its frame under `headers`
+(0-9-1), its application properties under `applicationProperties` (1.0). A
+`traceparent` among them also appears as the frame's top-level `traceparent`,
+which leads to the trace it belongs to in Bowire's correlated timeline. A
+message without them keeps the frame it always had.
+
 ## Security
 
 Both wires honour the shared `__bowireMtls__` + `__bowireAmqpSasl__` marker keys for client cert + SASL auth respectively.
